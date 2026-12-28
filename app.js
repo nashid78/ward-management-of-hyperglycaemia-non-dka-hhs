@@ -14,94 +14,155 @@ const N=id=>String(V(id)).trim()===''?null:Number(V(id));
 const C=id=>document.getElementById(id).checked;
 const invalid=(x,min,max)=>x!==null&&(!Number.isFinite(x)||x<min||x>max);
 const button=(t,id,cls='primary')=>'<button class="'+cls+'" onclick="go(\''+id+'\')">'+t+'</button>';
-const tiles=[['review','◎','BM & insulin review','Enter insulin regimen & BMs for dose advice'],['products','⊕','Insulin & injectables','Fiasp, Trulicity, Tresiba and more'],['assess','☷','Admission assessment','Structured risk and medication checks'],['trend','▥','Glucose patterns','Enter a 24-hour profile'],['meds','✚','Non-insulin medicines','Hold, review and restart considerations'],['emergency','!','Emergency pathways','Hypo, DKA, HHS and IV insulin'],['scenarios','↔','Ward scenarios','Fasting, steroids, AKI, frailty and feeding'],['basal','∑','Basal–bolus guide','Understand regimen and existing doses'],['frail','♡','Older adults & frailty','Individualised goals and discharge'],['sources','↗','Guidelines & safety','JBDS, NICE, product guidance']];
+const tiles=[['review','◎','BM & insulin review','Stack insulins & diabetes meds with BMs for dose advice'],['products','⊕','Insulin & injectables','Fiasp, Trulicity, Tresiba and more'],['assess','☷','Admission assessment','Structured risk and medication checks'],['trend','▥','Glucose patterns','Enter a 24-hour profile'],['meds','✚','Non-insulin medicines','Hold, review and restart considerations'],['emergency','!','Emergency pathways','Hypo, DKA, HHS and IV insulin'],['scenarios','↔','Ward scenarios','Fasting, steroids, AKI, frailty and feeding'],['basal','∑','Basal–bolus guide','Understand regimen and existing doses'],['frail','♡','Older adults & frailty','Individualised goals and discharge'],['sources','↗','Guidelines & safety','JBDS, NICE, product guidance']];
 function go(p,back=false){if(p!==page&&!back)trail.push(page);page=p;render();window.scrollTo(0,0)}
 window.appBack=()=>{go(trail.pop()||'home',true)};
 function render(){
  nav.innerHTML=[['home','⌂','Home'],['review','◎','BM review'],['products','⊕','Drugs'],['emergency','!','Urgent']].map(x=>'<button onclick="go(\''+x[0]+'\')" class="'+(page===x[0]?'active':'')+'"><span>'+x[1]+'</span>'+x[2]+'</button>').join('');
  const views={home,products:productView,review:reviewView,assess:assessment,trend:trendView,meds:medView,emergency:emergencyView,scenarios:scenarioView,basal:basalView,frail:frailView,sources:sourceView};
- main.innerHTML=(views[page]||home)();if(page==='review')syncRegimen();
+ main.innerHTML=(views[page]||home)();if(page==='review')renderMedStack();
 }
 function home(){let daily=['review','products','scenarios','emergency'];return '<div class="hero"><h1>Ward diabetes,<br>made simpler.</h1><p>Choose a task to get started.</p></div><div class="grid">'+daily.map(id=>{let x=tiles.find(t=>t[0]===id);return '<button class="tile" onclick="go(\''+x[0]+'\')"><span class="emoji">'+x[1]+'</span><b>'+x[2]+'</b><small>'+x[3]+'</small></button>'}).join('')+'</div><details class="card" open><summary>More tools & reference</summary><div class="grid">'+tiles.filter(x=>!daily.includes(x[0])).map(x=>'<button class="tile" onclick="go(\''+x[0]+'\')"><span class="emoji">'+x[1]+'</span><b>'+x[2]+'</b><small>'+x[3]+'</small></button>').join('')+'</div></details>'+note('<b>Educational review build.</b> Use fictional cases; not validated for prescribing. Follow local HSC guidance.')} 
 function productView(){return heading('Insulin & injectables','Search a brand or generic name. See action, duration and ward precautions.')+'<input class="search" id="query" placeholder="Search Fiasp, Trulicity, Lantus…" oninput="filterProducts()" aria-label="Search medications"><div id="productList">'+productItems('')+'</div>'+note('Action durations are approximate and dose/product dependent. Check exact pen, concentration, SmPC and availability.','info')}
 function productItems(q){let a=products.filter(x=>x.join(' ').toLowerCase().includes(q.toLowerCase()));return a.length?a.map(x=>'<details class="card" '+(a.length===1?'open':'')+'><summary>'+esc(x[0])+'<span style="display:block;font-size:12px;color:#536a6a;font-weight:500;margin:4px 0">'+esc(x[1])+' · '+esc(x[2])+'</span></summary><p>'+esc(x[3])+'</p><div class="ref"><a href="'+x[4]+'">Product / clinical reference ↗</a></div></details>').join(''):'<p class="empty">No matching medicine. Try a generic or brand name.</p>'}
 function filterProducts(){document.getElementById('productList').innerHTML=productItems(V('query'))}
-const BASAL_LIST=[
- {name:'Lantus (glargine U100)',short:'Lantus',longAct:false},
- {name:'Levemir (detemir)',short:'Levemir',longAct:false},
- {name:'Abasaglar (glargine U100)',short:'Abasaglar',longAct:false},
- {name:'Semglee (glargine U100)',short:'Semglee',longAct:false},
- {name:'Toujeo (glargine U300)',short:'Toujeo',longAct:true,ss:'Toujeo (glargine U300) takes 2–4 days to reach steady state — do not adjust more frequently than every 3 days.'},
- {name:'Tresiba (degludec)',short:'Tresiba',longAct:true,ss:'Tresiba (degludec) has an ultra-long half-life and takes 3–4 days to reach steady state — do not adjust more frequently than every 3 days.'},
- {name:'Humulin I (isophane NPH)',short:'Humulin I',longAct:false},
- {name:'Insulatard (isophane NPH)',short:'Insulatard',longAct:false}
+
+/* ===== v1.4.0 stackable multi-modality medication builder ===== */
+const MED_GROUPS=[
+ {label:'Basal insulins',cls:'basal',items:[
+  {id:'lantus',name:'Lantus (glargine U100)',short:'Lantus'},
+  {id:'toujeo',name:'Toujeo (glargine U300)',short:'Toujeo',ss:'Toujeo (glargine U300) takes 2–4 days to reach steady state — do not adjust more frequently than every 3 days.'},
+  {id:'levemir',name:'Levemir (detemir)',short:'Levemir'},
+  {id:'tresiba',name:'Tresiba (degludec)',short:'Tresiba',ss:'Tresiba (degludec) has an ultra-long half-life and takes 3–4 days to reach steady state — do not adjust more frequently than every 3 days.'},
+  {id:'nph',name:'Humulin I / Insulatard (NPH)',short:'Humulin I / Insulatard'},
+  {id:'glargbio',name:'Abasaglar / Semglee (glargine biosimilar)',short:'Abasaglar / Semglee'}]},
+ {label:'Rapid / Short-acting bolus insulins',cls:'bolus',items:[
+  {id:'novorapid',name:'NovoRapid (aspart)',short:'NovoRapid'},
+  {id:'humalog',name:'Humalog (lispro)',short:'Humalog'},
+  {id:'fiasp',name:'Fiasp (faster aspart)',short:'Fiasp'},
+  {id:'apidra',name:'Apidra (glulisine)',short:'Apidra'},
+  {id:'soluble',name:'Actrapid / Humulin S (soluble)',short:'Actrapid / Humulin S'}]},
+ {label:'Premixed insulins',cls:'premix',items:[
+  {id:'novomix30',name:'NovoMix 30',short:'NovoMix 30'},
+  {id:'mix25',name:'Humalog Mix25',short:'Humalog Mix25'},
+  {id:'mix50',name:'Humalog Mix50',short:'Humalog Mix50'},
+  {id:'m3',name:'Humulin M3',short:'Humulin M3'}]},
+ {label:'Insulin pump',cls:'pump',items:[
+  {id:'pump',name:'Insulin pump (CSII)',short:'Insulin pump (CSII)'}]},
+ {label:'Sulfonylureas',cls:'su',items:[
+  {id:'gliclazide',name:'Gliclazide (standard / MR)',short:'Gliclazide'},
+  {id:'glimepiride',name:'Glimepiride',short:'Glimepiride'},
+  {id:'glipizide',name:'Glipizide',short:'Glipizide'}]},
+ {label:'Biguanide',cls:'metformin',items:[
+  {id:'metformin',name:'Metformin (standard / MR)',short:'Metformin'}]},
+ {label:'SGLT2 inhibitors',cls:'sglt2',items:[
+  {id:'empa',name:'Empagliflozin',short:'Empagliflozin'},
+  {id:'dapa',name:'Dapagliflozin',short:'Dapagliflozin'},
+  {id:'cana',name:'Canagliflozin',short:'Canagliflozin'},
+  {id:'ertu',name:'Ertugliflozin',short:'Ertugliflozin'}]},
+ {label:'DPP-4 inhibitors',cls:'dpp4',items:[
+  {id:'lina',name:'Linagliptin',short:'Linagliptin'},
+  {id:'sita',name:'Sitagliptin',short:'Sitagliptin'},
+  {id:'alo',name:'Alogliptin',short:'Alogliptin'},
+  {id:'saxa',name:'Saxagliptin',short:'Saxagliptin'},
+  {id:'vilda',name:'Vildagliptin',short:'Vildagliptin'}]},
+ {label:'GLP-1 / GIP receptor agonists',cls:'glp1',items:[
+  {id:'sema',name:'Semaglutide (Ozempic / Rybelsus)',short:'Semaglutide'},
+  {id:'dula',name:'Dulaglutide (Trulicity)',short:'Dulaglutide'},
+  {id:'lira',name:'Liraglutide (Victoza)',short:'Liraglutide'},
+  {id:'tirz',name:'Tirzepatide (Mounjaro)',short:'Tirzepatide'}]},
+ {label:'Thiazolidinedione',cls:'tzd',items:[
+  {id:'pio',name:'Pioglitazone',short:'Pioglitazone'}]},
+ {label:'Meglitinide',cls:'meglitinide',items:[
+  {id:'repag',name:'Repaglinide',short:'Repaglinide'}]}
 ];
-const BOLUS_LIST=[
- {name:'NovoRapid (aspart)',short:'NovoRapid'},
- {name:'Fiasp (faster aspart)',short:'Fiasp'},
- {name:'Humalog (lispro)',short:'Humalog'},
- {name:'Apidra (glulisine)',short:'Apidra'},
- {name:'Actrapid / Humulin S (soluble)',short:'Actrapid / Humulin S'}
-];
-const PREMIX_LIST=[
- {name:'NovoMix 30 (biphasic aspart)',short:'NovoMix 30'},
- {name:'Humalog Mix25 (biphasic lispro)',short:'Humalog Mix25'},
- {name:'Humalog Mix50 (biphasic lispro)',short:'Humalog Mix50'},
- {name:'Humulin M3 (biphasic human)',short:'Humulin M3'}
-];
-function basalDoseFields(sched){
- return sched===1
-  ?'<div class="row"><div>'+input('basalAm','Morning basal (units)','e.g. 12','1')+'</div><div>'+input('basalPm','Evening basal (units)','e.g. 12','1')+'</div></div>'
-  :input('basalDose','Basal dose (units)','e.g. 24','1');
+const MED_BY_ID={};
+MED_GROUPS.forEach(g=>g.items.forEach(it=>{MED_BY_ID[it.id]={...it,cls:g.cls,group:g.label};}));
+const TIMINGS=['Pre-breakfast / Morning','Pre-lunch / Midday','Pre-dinner / Evening','Bedtime / Night','Twice daily (Morning + Evening)','Three times daily (With meals)','Once weekly','Continuous (Pump)'];
+const TIMING_SHORT=['Morning','Midday','Evening','Bedtime','BD','TDS','Weekly','Pump'];
+const INSULIN_CLS=['basal','bolus','premix','pump'];
+const PRESETS={
+ basalbolus:[['lantus','3'],['novorapid','0'],['novorapid','1'],['novorapid','2']],
+ premix:[['novomix30','0'],['novomix30','2']],
+ basalorals:[['lantus','3'],['metformin','4']],
+ orals:[['metformin','4'],['gliclazide','0']]
+};
+let medStack=PRESETS.basalbolus.map(x=>({med:x[0],dose:'',time:x[1]}));
+let medSeq=0;
+function medOptions(sel){
+ return '<option value="">Select insulin or diabetes medicine…</option>'+MED_GROUPS.map(g=>'<optgroup label="'+esc(g.label)+'">'+g.items.map(it=>'<option value="'+it.id+'"'+(it.id===sel?' selected':'')+'>'+esc(it.name)+'</option>').join('')+'</optgroup>').join('');
 }
-function syncBasalSched(){
- let el=document.getElementById('basalDoseWrap');
- if(el)el.innerHTML=basalDoseFields(+V('basalSched'));
+function unitFor(med){const m=MED_BY_ID[med];if(!m)return '';return INSULIN_CLS.includes(m.cls)?'u':'mg';}
+function placeholderFor(med){const m=MED_BY_ID[med];if(!m)return 'e.g. dose';if(INSULIN_CLS.includes(m.cls))return 'e.g. 12';if(m.cls==='metformin')return 'e.g. 1000';if(m.cls==='su')return 'e.g. 80';if(m.cls==='glp1')return 'e.g. 1';return 'e.g. 10';}
+function medRowHtml(r,i){
+ const u=unitFor(r.med);
+ return '<div class="med-row" data-idx="'+i+'">'
+  +'<div class="med-row-head"><span class="med-row-num">Medicine '+(i+1)+'</span><button type="button" class="rm-btn" aria-label="Remove medicine '+(i+1)+'" title="Remove" onclick="removeMed('+i+')">×</button></div>'
+  +'<label for="medDrug'+i+'">Medication / modality</label>'
+  +'<select id="medDrug'+i+'" class="med-drug" onchange="onMedChange('+i+')">'+medOptions(r.med)+'</select>'
+  +'<div class="row med-row-fields"><div><label for="medDose'+i+'">Usual dose</label><div class="dose-wrap"><input id="medDose'+i+'" class="med-dose" type="number" inputmode="decimal" step="any" min="0" placeholder="'+placeholderFor(r.med)+'" value="'+esc(r.dose)+'" oninput="onDoseInput('+i+')"><span class="unit-suffix" id="medUnit'+i+'">'+u+'</span></div></div>'
+  +'<div><label for="medTime'+i+'">Timing</label><select id="medTime'+i+'" class="med-time" onchange="onTimeChange('+i+')">'+TIMINGS.map((t,k)=>'<option value="'+k+'"'+(String(k)===String(r.time)?' selected':'')+'>'+t+'</option>').join('')+'</select></div></div>'
+  +'</div>';
 }
-function syncRegimen(){
- let r=+V('reg'),box=document.getElementById('regFields');
+function renderMedStack(){
+ const box=document.getElementById('medStack');
  if(!box)return;
- if(r===0){
-  box.innerHTML=
-   '<div class="subbox"><h4>Basal (background) insulin</h4>'
-   +'<div class="row"><div>'+sel('basalDrug','Basal insulin',BASAL_LIST.map(x=>x.name))+'</div>'
-   +'<div><label for="basalSched">Schedule</label><select id="basalSched" onchange="syncBasalSched()"><option value="0">Once daily (OD)</option><option value="1">Twice daily (BD)</option></select></div></div>'
-   +'<div id="basalDoseWrap">'+basalDoseFields(0)+'</div></div>'
-   +'<div class="subbox"><h4>Mealtime bolus insulin</h4>'
-   +sel('bolusDrug','Bolus insulin',BOLUS_LIST.map(x=>x.name))
-   +'<div class="row3"><div>'+input('bolusB','Breakfast bolus (u)','e.g. 8','1')+'</div>'
-   +'<div>'+input('bolusL','Lunch bolus (u)','e.g. 8','1')+'</div>'
-   +'<div>'+input('bolusD','Dinner bolus (u)','e.g. 10','1')+'</div></div></div>';
- }else if(r===1){
-  box.innerHTML=
-   '<div class="subbox"><h4>Basal (background) insulin</h4>'
-   +'<div class="row"><div>'+sel('basalDrug','Basal insulin',BASAL_LIST.map(x=>x.name))+'</div>'
-   +'<div><label for="basalSched">Schedule</label><select id="basalSched" onchange="syncBasalSched()"><option value="0">Once daily (OD)</option><option value="1">Twice daily (BD)</option></select></div></div>'
-   +'<div id="basalDoseWrap">'+basalDoseFields(0)+'</div></div>';
- }else if(r===2){
-  box.innerHTML=
-   '<div class="subbox"><h4>Premixed twice-daily insulin</h4>'
-   +sel('premixDrug','Premix insulin',PREMIX_LIST.map(x=>x.name))
-   +'<div class="row"><div>'+input('premixAm','Morning (pre-breakfast) dose (u)','e.g. 22','1')+'</div>'
-   +'<div>'+input('premixPm','Evening (pre-dinner) dose (u)','e.g. 18','1')+'</div></div></div>';
- }else if(r===3){
-  box.innerHTML=note('<b>Insulin pump (CSII):</b> Routine scheduled titration does not apply. Enter BMs and safety flags below for emergency/ketone checks and pump troubleshooting guidance.','info');
- }else{
-  box.innerHTML=note('<b>Non-insulin / no current insulin:</b> Oral/non-insulin agents are not used for immediate inpatient correction. Enter BMs and safety flags below for escalation and supervised insulin initiation guidance.','info');
+ box.innerHTML=medStack.length?medStack.map(medRowHtml).join(''):'<p class="empty med-empty">No medicines added. Tap a quick-fill preset or <b>+ Add insulin or diabetes med</b> to build the regimen.</p>';
+}
+function syncStackFromDom(){
+ medStack.forEach((r,i)=>{
+  const d=document.getElementById('medDrug'+i),o=document.getElementById('medDose'+i),t=document.getElementById('medTime'+i);
+  if(d)r.med=d.value;if(o)r.dose=o.value;if(t)r.time=t.value;
+ });
+}
+function onMedChange(i){
+ syncStackFromDom();
+ const r=medStack[i];
+ const u=document.getElementById('medUnit'+i);if(u)u.textContent=unitFor(r.med);
+ const o=document.getElementById('medDose'+i);if(o)o.placeholder=placeholderFor(r.med);
+ const m=MED_BY_ID[r.med];
+ const t=document.getElementById('medTime'+i);
+ if(m&&t){
+  if(m.cls==='pump'){t.value='7';r.time='7';}
+  else if(m.cls==='glp1'&&['sema','dula'].includes(m.id)&&r.time!=='6'){/* weekly agents may also be daily oral semaglutide; leave timing editable */}
  }
 }
+function onDoseInput(i){const o=document.getElementById('medDose'+i);if(o&&medStack[i])medStack[i].dose=o.value;}
+function onTimeChange(i){const t=document.getElementById('medTime'+i);if(t&&medStack[i])medStack[i].time=t.value;}
+function addMed(){
+ syncStackFromDom();
+ medStack.push({med:'',dose:'',time:'0'});
+ renderMedStack();
+ const el=document.getElementById('medDrug'+(medStack.length-1));if(el)el.focus();
+}
+function removeMed(i){
+ syncStackFromDom();
+ medStack.splice(i,1);
+ renderMedStack();
+}
+function applyPreset(name){
+ if(name==='clear')medStack=[];
+ else medStack=(PRESETS[name]||[]).map(x=>({med:x[0],dose:'',time:x[1]}));
+ renderMedStack();
+ const res=document.getElementById('result');if(res)res.innerHTML='';
+}
+function syncRegimen(){renderMedStack();}
+function clearReview(){medStack=PRESETS.basalbolus.map(x=>({med:x[0],dose:'',time:x[1]}));go('review',true);}
 function reviewView(){
- return heading('BM & insulin review','Enter the patient\'s current insulin regimen, usual doses and timed BMs to identify which insulin to adjust and by how many units.')
-  +card('1 · Patient & Current Insulin Regimen',
-   '<div class="row"><div>'+sel('dtype','Diabetes type',['Type 2','Type 1','Other / uncertain'])+'</div>'
-   +'<div><label for="reg">Current insulin regimen</label><select id="reg" onchange="syncRegimen()">'
-   +'<option value="0">Basal–bolus</option>'
-   +'<option value="1">Basal only</option>'
-   +'<option value="2">Premixed twice daily (BD)</option>'
-   +'<option value="3">Insulin pump (CSII)</option>'
-   +'<option value="4">Non-insulin / no insulin</option>'
-   +'</select></div></div>'
-   +'<div id="regFields"></div>')
+ return heading('BM & insulin review','Stack every insulin and diabetes medicine the patient takes, with usual doses and timings, then enter timed BMs to see which medicines to adjust and by how much.')
+  +card('1 · Patient & Current Diabetes Medicines',
+   '<div>'+sel('dtype','Diabetes type',['Type 2','Type 1','Other / uncertain'])+'</div>'
+   +'<label style="margin-top:14px">Quick-fill presets</label>'
+   +'<div class="preset-row">'
+   +'<button type="button" class="preset-btn" onclick="applyPreset(\'basalbolus\')">Basal–bolus</button>'
+   +'<button type="button" class="preset-btn" onclick="applyPreset(\'premix\')">Premix BD</button>'
+   +'<button type="button" class="preset-btn" onclick="applyPreset(\'basalorals\')">Basal + Orals</button>'
+   +'<button type="button" class="preset-btn" onclick="applyPreset(\'orals\')">Orals only</button>'
+   +'<button type="button" class="preset-btn preset-clear" onclick="applyPreset(\'clear\')">Clear</button>'
+   +'</div>'
+   +'<p class="mini">Add every insulin and oral / injectable diabetes medicine as its own row. Enter a separate row for each timing of the same insulin (e.g. NovoRapid at breakfast, lunch and dinner).</p>'
+   +'<div id="medStack" class="med-stack"></div>'
+   +'<button type="button" class="secondary add-med-btn" onclick="addMed()">+ Add insulin or diabetes med</button>')
   +card('2 · Timed BMs (24h profile, mmol/L)',
    '<p class="mini" style="margin-top:0">Leave blank any timepoint not measured.</p>'
    +'<div class="row"><div>'+input('bmF','Pre-breakfast (Fasting)','e.g. 15.2')+'</div><div>'+input('bmL','Pre-lunch','e.g. 9.4')+'</div></div>'
@@ -119,7 +180,7 @@ function reviewView(){
    +check('sg','Taking SGLT2 inhibitor')
    +check('frail','Frailty / elderly / high hypo risk')
    +'</div>'
-   +'<div class="btn-row"><button class="primary" onclick="review()">Get insulin dose advice</button><button class="secondary" onclick="go(\'review\',true)">Clear</button></div>')
+   +'<div class="btn-row"><button class="primary" onclick="review()">Get dose advice</button><button class="secondary" onclick="clearReview()">Clear</button></div>')
   +'<div id="result"></div>';
 }
 function calcUp(dose,bm,conservative){
@@ -140,17 +201,18 @@ function calcDown(dose){
  let newLow=Math.max(0,dose-maxDec),newHigh=Math.max(0,dose-minDec);
  return {minDec,maxDec,newLow,newHigh};
 }
-function fmtUp(dose,s){
- if(!s)return '<div class="dose-change">Enter current dose to calculate units</div>';
- let range=s.newMin===s.newMax?s.newMin+' u':s.newMin+'–'+s.newMax+' u';
- let delta=s.minInc===s.maxInc?'+'+s.minInc+' unit'+(s.minInc===1?'':'s'):'+'+s.minInc+' to +'+s.maxInc+' units';
- return '<div class="dose-change">'+dose+' u &rarr; '+range+' <span class="delta d-up">'+delta+'</span></div><p class="mini" style="margin:0">'+s.pct+' scheduled step</p>';
+function fmtUp(dose,s,unit='u'){
+ if(!s)return '<div class="dose-change">Enter current dose to calculate</div>';
+ let range=s.newMin===s.newMax?s.newMin+' '+unit:s.newMin+'–'+s.newMax+' '+unit;
+ let delta=s.minInc===s.maxInc?'+'+s.minInc+' '+unit+(s.minInc===1?'':'s').replace('mgs','mg'):'+'+s.minInc+' to +'+s.maxInc+' '+unit+(unit==='u'?'s':'');
+ if(unit==='u')delta=s.minInc===s.maxInc?'+'+s.minInc+' unit'+(s.minInc===1?'':'s'):'+'+s.minInc+' to +'+s.maxInc+' units';
+ return '<div class="dose-change">'+dose+' '+unit+' &rarr; '+range+' <span class="delta d-up">'+delta+'</span></div><p class="mini" style="margin:0">'+s.pct+' scheduled step</p>';
 }
-function fmtDown(dose,s){
- if(!s)return '<div class="dose-change">Reduce by 10–20% (enter current dose for exact units)</div>';
- let range=s.newLow===s.newHigh?s.newLow+' u':s.newLow+'–'+s.newHigh+' u';
- let delta=s.minDec===s.maxDec?'−'+s.minDec+' unit'+(s.minDec===1?'':'s'):'−'+s.minDec+' to −'+s.maxDec+' units';
- return '<div class="dose-change">'+dose+' u &rarr; '+range+' <span class="delta d-down">'+delta+'</span></div><p class="mini" style="margin:0">−10–20% hypo reduction</p>';
+function fmtDown(dose,s,unit='u'){
+ if(!s)return '<div class="dose-change">Reduce by 10–20% (enter current dose for exact amount)</div>';
+ let range=s.newLow===s.newHigh?s.newLow+' '+unit:s.newLow+'–'+s.newHigh+' '+unit;
+ let delta=unit==='u'?(s.minDec===s.maxDec?'−'+s.minDec+' unit'+(s.minDec===1?'':'s'):'−'+s.minDec+' to −'+s.maxDec+' units'):(s.minDec===s.maxDec?'−'+s.minDec+' '+unit:'−'+s.minDec+' to −'+s.maxDec+' '+unit);
+ return '<div class="dose-change">'+dose+' '+unit+' &rarr; '+range+' <span class="delta d-down">'+delta+'</span></div><p class="mini" style="margin:0">−10–20% hypo reduction</p>';
 }
 function bmStrip(bms,target){
  let labels=[['Fasting',bms.f],['Pre-lunch',bms.l],['Pre-dinner',bms.d],['Bedtime',bms.b],['Overnight',bms.o]];
@@ -159,165 +221,229 @@ function bmStrip(bms,target){
   return '<div class="bm-chip '+cls+'"><b>'+x[1].toFixed(1)+'</b><small>'+x[0]+'</small></div>';
  }).join('')+'</div>';
 }
+
+
 function review(){
- const dtype=+V('dtype'),reg=+V('reg'),pattern=+V('pattern'),intake=+V('intake');
+ syncStackFromDom();
+ const dtype=+V('dtype'),pattern=+V('pattern'),intake=+V('intake');
  const bms={f:N('bmF'),l:N('bmL'),d:N('bmD'),b:N('bmB'),o:N('bmO')};
  const ket=N('ket');
  const rawTarget=N('upperTarget');
  const target=rawTarget===null?10:rawTarget;
  const sick=C('sick'),hyp=C('hyp'),aki=C('aki'),st=C('st'),sg=C('sg'),frail=C('frail');
  const allBms=Object.values(bms).filter(x=>x!==null);
+ const res=document.getElementById('result');
+ const show=()=>{res.scrollIntoView({behavior:'smooth'});};
  if(!allBms.length||allBms.some(x=>invalid(x,0,100))||invalid(ket,0,20)||invalid(target,6,18)){
-  document.getElementById('result').innerHTML=note('Enter at least one plausible BM (0–100 mmol/L), upper target (6–18 mmol/L) and valid optional ketones (0–20 mmol/L).','urgent');
+  res.innerHTML=note('Enter at least one plausible BM (0–100 mmol/L), upper target (6–18 mmol/L) and valid optional ketones (0–20 mmol/L).','urgent');
   return;
  }
- // Gather active regimen data & validate doses
- let basalObj=null,basalSched=0,basalDose=null,basalAm=null,basalPm=null;
- let bolusObj=null,bolusB=null,bolusL=null,bolusD=null;
- let premixObj=null,premixAm=null,premixPm=null;
- let doseCheck=[];
- if(reg===0||reg===1){
-  basalObj=BASAL_LIST[+V('basalDrug')];
-  basalSched=+V('basalSched');
-  if(basalSched===0){basalDose=N('basalDose');doseCheck.push(basalDose);}
-  else{basalAm=N('basalAm');basalPm=N('basalPm');doseCheck.push(basalAm,basalPm);}
- }
- if(reg===0){
-  bolusObj=BOLUS_LIST[+V('bolusDrug')];
-  bolusB=N('bolusB');bolusL=N('bolusL');bolusD=N('bolusD');
-  doseCheck.push(bolusB,bolusL,bolusD);
- }
- if(reg===2){
-  premixObj=PREMIX_LIST[+V('premixDrug')];
-  premixAm=N('premixAm');premixPm=N('premixPm');
-  doseCheck.push(premixAm,premixPm);
- }
- if(doseCheck.some(x=>invalid(x,0,500))){
-  document.getElementById('result').innerHTML=note('Check insulin doses — enter whole units between 0 and 500.','urgent');
-  return;
- }
- const disc='<p class="mini" style="margin-top:12px">Educational reference — verify against local HSCNI / Trust insulin chart before prescribing.</p>';
+ // Build stacked medication list
+ const rows=[];
+ let badDose=false,missingMed=false;
+ medStack.forEach((r,i)=>{
+  const m=MED_BY_ID[r.med];
+  const doseStr=String(r.dose??'').trim();
+  const dose=doseStr===''?null:Number(doseStr);
+  if(!m){ if(doseStr!=='')missingMed=true; return; }
+  if(dose!==null&&(!Number.isFinite(dose)||dose<0||dose>2000))badDose=true;
+  const t=String(r.time);
+  rows.push({i,med:r.med,m,cls:m.cls,short:m.short,name:m.name,dose,time:t,unit:INSULIN_CLS.includes(m.cls)?'u':'mg',
+   label:m.short+' — '+TIMING_SHORT[+t],action:null,reasons:[],change:''});
+ });
+ if(missingMed){res.innerHTML=note('A row has a dose but no medicine selected. Choose the medication / modality for every row, or remove the empty row.','urgent');return;}
+ if(badDose){res.innerHTML=note('Check doses — enter a number between 0 and 2000 for each medicine.','urgent');return;}
+ if(!rows.length){res.innerHTML=note('Add at least one insulin or diabetes medicine in section 1 (use a quick-fill preset or <b>+ Add insulin or diabetes med</b>).','urgent');return;}
+
+ const disc='<p class="mini" style="margin-top:12px">Educational reference — verify against local HSCNI / Trust insulin chart and diabetes team advice before prescribing.</p>';
  let out=bmStrip(bms,target);
  const maxBm=Math.max(...allBms),minBm=Math.min(...allBms);
+ const insulinRows=rows.filter(r=>INSULIN_CLS.includes(r.cls));
+ const nonInsulin=rows.filter(r=>!INSULIN_CLS.includes(r.cls));
+ const hasInsulin=insulinRows.length>0;
+ const hasBasal=rows.some(r=>r.cls==='basal');
+ const hasBolus=rows.some(r=>r.cls==='bolus');
+ const hasPremix=rows.some(r=>r.cls==='premix');
+ const hasPump=rows.some(r=>r.cls==='pump');
+ const hypoNow=minBm<4.0||hyp;
+ const ketoneHold=ket!==null&&ket>=0.6&&ket<3.0;
+ const emergency=(ket!==null&&ket>=3.0)||maxBm>=30.0||sick;
+ const nbm=intake===2, reduced=intake===1;
+ const ketRaised=ket!==null&&ket>=0.6;
+ const sgltStacked=rows.some(r=>r.cls==='sglt2');
+ const setA=(r,a,reason,change)=>{r.action=a;if(reason)r.reasons.push(reason);if(change)r.change=change;};
+ const doseTxt=r=>r.dose!==null?r.dose+' '+r.unit:'dose not entered';
 
- // 1. HARD EMERGENCY OVERRIDES
- if((ket!==null&&ket>=3.0)||maxBm>=30.0||sick){
+ // ---- Non-insulin safety holds (always evaluated, including during emergency / ketone holds) ----
+ function safetyForNonInsulin(){
+  nonInsulin.forEach(r=>{
+   const c=r.cls;
+   if(c==='sglt2'){
+    const why=[];
+    if(sick)why.push('acute illness / sepsis / dehydration');
+    if(nbm||reduced)why.push(nbm?'nil by mouth / vomiting':'reduced oral intake');
+    if(aki)why.push('AKI / eGFR <30');
+    if(ketRaised)why.push('blood ketones '+ket.toFixed(1)+' mmol/L (≥0.6)');
+    if(why.length)setA(r,'HOLD','HOLD '+r.short+' immediately: '+why.join(', ')+' — SGLT2 inhibitors carry a risk of euglycaemic DKA. Check ketones and follow local sick-day rules; restart only when eating and drinking normally and recovered.');
+    else if(hypoNow)setA(r,'KEEP','Low intrinsic hypoglycaemia risk. No change; review alongside the hypoglycaemia plan.');
+    else setA(r,'KEEP','No sick-day hold criteria met. SGLT2 inhibitors are not used for acute inpatient dose titration; continue only if the patient is well, eating and drinking, and renal function is stable.');
+   }else if(c==='metformin'){
+    const why=[];
+    if(aki)why.push('AKI / eGFR <30');
+    if(sick)why.push('acute illness / sepsis / dehydration');
+    if(nbm)why.push('nil by mouth');
+    if(why.length)setA(r,'HOLD','HOLD '+r.short+': '+why.join(', ')+' — risk of lactic acidosis. Review renal function before restarting.');
+    else if(reduced)setA(r,'REVIEW','Reduced / unpredictable intake: review metformin (GI tolerance, hydration, renal function) and hold if intake remains poor or the patient deteriorates.');
+    else setA(r,'KEEP','No hold criteria (AKI, acute illness or nil by mouth). Metformin is not rapidly titrated for acute inpatient hyperglycaemia — keep the usual dose.');
+   }else if(c==='su'||c==='meglitinide'){
+    const why=[];
+    if(minBm<4.0||hyp)why.push('hypoglycaemia');
+    if(nbm)why.push('nil by mouth');
+    if(reduced)why.push('reduced oral intake');
+    if(aki)why.push('AKI / eGFR <30');
+    if(frail&&minBm<6.0)why.push('frailty with low-normal BMs');
+    if(sick)why.push('acute illness / sepsis');
+    if(why.length){
+     const verb=(minBm<4.0||hyp)?'HOLD / REDUCE':'HOLD';
+     setA(r,verb==='HOLD'?'HOLD':'REDUCE',verb+' '+r.short+': '+why.join(', ')+' — sulfonylureas / meglitinides can cause prolonged hypoglycaemia, especially with renal impairment or poor intake.');
+    }
+   }else if(c==='glp1'){
+    if(nbm||reduced)setA(r,'HOLD','HOLD '+r.short+': '+(nbm?'nil by mouth / vomiting':'reduced intake')+' — GLP-1 / GIP receptor agonists slow gastric emptying and worsen nausea; hold while intake is poor or with acute GI illness.');
+    else if(sick)setA(r,'REVIEW','Acutely unwell: review '+r.short+' (hydration, nausea, renal function). Not used for acute inpatient dose titration.');
+    else setA(r,'KEEP','No rapid inpatient titration of '+r.short+' — keep the usual dose and timing; not used for acute inpatient glucose correction.');
+   }else if(c==='tzd'){
+    setA(r,'KEEP','Pioglitazone has a slow onset and is not used for acute inpatient titration. Caution or hold if fluid overload / heart failure.');
+   }else if(c==='dpp4'){
+    const renal=['sita','alo','saxa','vilda'].includes(r.med);
+    if(aki&&renal)setA(r,'REVIEW','Renal dose adjustment: reduce '+r.short+' in eGFR <30 (check SmPC). Low hypoglycaemia risk.');
+    else if(aki)setA(r,'KEEP','Linagliptin requires no renal dose adjustment. Low hypoglycaemia risk — keep unchanged.');
+    else setA(r,'KEEP','Low hypoglycaemia risk; DPP-4 inhibitors are not rapidly titrated for inpatient hyperglycaemia — keep unchanged.'+(renal?' Check renal function (dose reduction if eGFR <30).':''));
+   }
+  });
+ }
+
+ const lowTimes=[];
+ if(bms.o!==null&&bms.o<4.0)lowTimes.push(['o','Overnight',bms.o]);
+ if(bms.f!==null&&bms.f<4.0)lowTimes.push(['f','Pre-breakfast',bms.f]);
+ if(bms.l!==null&&bms.l<4.0)lowTimes.push(['l','Pre-lunch',bms.l]);
+ if(bms.d!==null&&bms.d<4.0)lowTimes.push(['d','Pre-dinner',bms.d]);
+ if(bms.b!==null&&bms.b<4.0)lowTimes.push(['b','Bedtime',bms.b]);
+
+ function summaryHtml(title){
+  const badge={INCREASE:['b-up','Increase'],REDUCE:['b-down','Reduce'],HOLD:['b-hold','Hold'],REVIEW:['b-review','Review / consider'],KEEP:['b-same','Keep unchanged']};
+  return '<section class="card med-summary"><h3>'+title+'</h3><div class="med-actions">'+rows.map(r=>{
+   const b=badge[r.action]||badge.KEEP;
+   return '<div class="med-action ma-'+String(r.action||'KEEP').toLowerCase()+'"><div class="med-action-top"><b>'+esc(r.label)+'</b><span class="badge '+b[0]+'">'+b[1]+'</span></div>'
+    +'<div class="mini">Usual dose: '+esc(doseTxt(r))+' · '+esc(TIMINGS[+r.time]||'')+'</div>'
+    +(r.change?'<div class="dose-change">'+r.change+'</div>':'')
+    +(r.reasons.length?'<ul>'+r.reasons.map(x=>'<li>'+esc(x)+'</li>').join('')+'</ul>':'')
+    +'</div>';
+  }).join('')+'</div></section>';
+ }
+
+ // ================= 1. EMERGENCY OVERRIDE =================
+ if(emergency){
+  safetyForNonInsulin();
+  rows.forEach(r=>{ if(!r.action){ if(INSULIN_CLS.includes(r.cls)) setA(r,'HOLD','Routine titration stopped — urgent assessment for DKA / HHS / sepsis.'+(dtype===1&&r.cls==='basal'?' Type 1 diabetes: NEVER stop or omit basal insulin.':'')); else setA(r,'REVIEW','Review during acute illness.'); } });
   let reasons=[];
   if(ket!==null&&ket>=3.0)reasons.push('Blood ketones '+ket.toFixed(1)+' mmol/L (≥3.0 — DKA risk).');
   if(maxBm>=30.0)reasons.push('Severe hyperglycaemia '+maxBm.toFixed(1)+' mmol/L (≥30.0 — HHS/DKA risk).');
   if(sick)reasons.push('Patient flagged as acutely unwell / sepsis / dehydrated.');
   reasons.push('Check VBG (pH/bicarbonate), blood ketones, U&Es and calculated osmolality; follow local DKA/HHS/VRIII pathway immediately.');
-  if(dtype===1)reasons.push('Type 1 diabetes: NEVER stop or omit basal insulin.');
-  if(sg)reasons.push('SGLT2 inhibitor: hold immediately and assess for euglycaemic DKA.');
-  out+=note('<b>URGENT CLINICAL ASSESSMENT — STOP ROUTINE TITRATION</b><br>Do not use routine scheduled dose escalation. Assess immediately for DKA, HHS or acute sepsis.','urgent')
+  if(dtype===1&&hasInsulin)reasons.push('Type 1 diabetes: NEVER stop or omit basal insulin.');
+  if(sg||sgltStacked)reasons.push('SGLT2 inhibitor: hold immediately and assess for euglycaemic DKA.');
+  out+=note('<b>URGENT CLINICAL ASSESSMENT — STOP ROUTINE TITRATION</b><br>Do not use routine scheduled dose escalation. Assess immediately for DKA, HHS or acute sepsis. Safety holds for non-insulin medicines still apply (see summary).','urgent')
    +card('Immediate actions',list(reasons)+button('Open emergency pathways','emergency','primary danger')+refs('dka','hhs','vr'))
+   +summaryHtml('Per-medication action summary')
    +disc;
-  document.getElementById('result').innerHTML=out;document.getElementById('result').scrollIntoView({behavior:'smooth'});return;
+  res.innerHTML=out;show();return;
  }
 
- if(ket!==null&&ket>=0.6){
+ // ================= 2. RAISED KETONES 0.6–2.9 =================
+ if(ketoneHold){
+  safetyForNonInsulin();
+  rows.forEach(r=>{ if(!r.action){ if(INSULIN_CLS.includes(r.cls)) setA(r,'HOLD','Raised ketones — routine dose increases withheld pending urgent clinical review.'+(dtype===1&&(r.cls==='basal'||r.cls==='pump')?' Maintain basal insulin; never omit it in Type 1 diabetes.':'')); else setA(r,'REVIEW','Review during ketone assessment.'); } });
   let pts=[
    'Blood ketones '+ket.toFixed(1)+' mmol/L (0.6–2.9 mmol/L): urgent medical assessment required before any routine insulin titration.',
    'Repeat blood ketones and BM in 1–2 hours; assess hydration, acute infection/illness, and missed or interrupted insulin doses.',
    'Follow local HSCNI / JBDS sick-day or escalation pathway (do not apply routine scheduled dose increases while ketotic).'
   ];
   if(dtype===1)pts.push('Type 1 diabetes: maintain basal insulin — never omit basal coverage; assess for supplementary correction / IV fluids per local protocol.');
-  if(sg)pts.push('SGLT2 inhibitor: hold SGLT2i immediately and evaluate for euglycaemic DKA.');
+  if(sg||sgltStacked)pts.push('SGLT2 inhibitor: hold SGLT2i immediately and evaluate for euglycaemic DKA.');
   if(intake>0)pts.push('Reduced oral intake / vomiting with ketosis increases progression risk — assess early for IV fluids and VRIII.');
   out+=note('<b>RAISED BLOOD KETONES ('+ket.toFixed(1)+' mmol/L) — HOLD ROUTINE TITRATION</b><br>Urgent clinical review required. Routine scheduled dose increases are withheld.','urgent')
    +card('Ketone escalation checklist',list(pts)+button('Open emergency pathways','emergency','primary danger')+refs('dka','sglt','jbds'))
+   +summaryHtml('Per-medication action summary')
    +disc;
-  document.getElementById('result').innerHTML=out;document.getElementById('result').scrollIntoView({behavior:'smooth'});return;
+  res.innerHTML=out;show();return;
  }
 
- // 2. HYPOGLYCAEMIA PRIORITY
- if(minBm<4.0||hyp){
-  let lowTimes=[];
-  if(bms.o!==null&&bms.o<4.0)lowTimes.push('Overnight '+bms.o.toFixed(1));
-  if(bms.f!==null&&bms.f<4.0)lowTimes.push('Pre-breakfast '+bms.f.toFixed(1));
-  if(bms.l!==null&&bms.l<4.0)lowTimes.push('Pre-lunch '+bms.l.toFixed(1));
-  if(bms.d!==null&&bms.d<4.0)lowTimes.push('Pre-dinner '+bms.d.toFixed(1));
-  if(bms.b!==null&&bms.b<4.0)lowTimes.push('Bedtime '+bms.b.toFixed(1));
-  out+=note('<b>HYPOGLYCAEMIA PRIORITY — FIX LOWS FIRST</b><br>'+(minBm<4.0?'Current low BM ('+lowTimes.join(', ')+' mmol/L): treat immediately per local hypo pathway. ':'Recent hypoglycaemia flagged. ')+'<b>Do NOT increase any insulin</b> while hypoglycaemia is unresolved'+(maxBm>target?' — subsequent high readings ('+maxBm.toFixed(1)+' mmol/L) may reflect rebound or over-treatment and must not be chased with dose increases':'')+'.','urgent');
-  let reds=[];
-  const addRed=(key,title,dose,reason)=>{
-   let ex=reds.find(x=>x.key===key);
-   if(ex){ex.reasons.push(reason);return;}
-   reds.push({key,title,dose,reasons:[reason]});
-  };
-  if(reg===0||reg===1){
-   let bTitle=basalSched===0?basalObj.short+' (Basal)':basalObj.short+' (Evening basal)';
-   let bDose=basalSched===0?basalDose:basalPm;
-   if(bms.o!==null&&bms.o<4.0)addRed('basal',bTitle,bDose,'Overnight BM '+bms.o.toFixed(1)+' mmol/L (<4.0) indicates excessive overnight basal effect.');
-   if(bms.f!==null&&bms.f<4.0)addRed('basal',bTitle,bDose,'Pre-breakfast BM '+bms.f.toFixed(1)+' mmol/L (<4.0) indicates excessive overnight basal effect.');
-   if(reg===0){
-    if(bms.l!==null&&bms.l<4.0)addRed('bolusB',bolusObj.short+' — Breakfast bolus',bolusB,'Pre-lunch BM '+bms.l.toFixed(1)+' mmol/L (<4.0) points to excessive breakfast bolus.');
-    if(bms.d!==null&&bms.d<4.0)addRed('bolusL',bolusObj.short+' — Lunch bolus',bolusL,'Pre-dinner BM '+bms.d.toFixed(1)+' mmol/L (<4.0) points to excessive lunch bolus'+(basalSched===1?' (also review morning basal)':'')+'.');
-    if(bms.b!==null&&bms.b<4.0)addRed('bolusD',bolusObj.short+' — Dinner bolus',bolusD,'Bedtime BM '+bms.b.toFixed(1)+' mmol/L (<4.0) points to excessive dinner bolus.');
-   }else{
-    let dayTitle=basalSched===0?basalObj.short+' (Basal)':basalObj.short+' (Morning basal)';
-    let dayDose=basalSched===0?basalDose:basalAm;
-    if(bms.l!==null&&bms.l<4.0)addRed('basalDay',dayTitle,dayDose,'Pre-lunch BM '+bms.l.toFixed(1)+' mmol/L (<4.0): reduce basal and review oral agents / meal intake.');
-    if(bms.d!==null&&bms.d<4.0)addRed('basalDay',dayTitle,dayDose,'Pre-dinner BM '+bms.d.toFixed(1)+' mmol/L (<4.0): reduce basal and review oral agents / meal intake.');
-    if(bms.b!==null&&bms.b<4.0)addRed('basalDay',dayTitle,dayDose,'Bedtime BM '+bms.b.toFixed(1)+' mmol/L (<4.0): reduce basal and review oral agents / meal intake.');
+ // ================= 3. HYPOGLYCAEMIA PRIORITY =================
+ if(hypoNow){
+  safetyForNonInsulin();
+  const culprit=new Set();
+  const mark=(r,reason)=>{ if(!r)return; culprit.add(r); if(!r.reasons.includes(reason))r.reasons.push(reason); };
+  const basalRows=rows.filter(r=>r.cls==='basal');
+  const eveningBasal=basalRows.filter(r=>['2','3','4'].includes(r.time));
+  const morningBasal=basalRows.filter(r=>['0','5'].includes(r.time));
+  const bolusAt=t=>rows.filter(r=>r.cls==='bolus'&&(r.time===t||r.time==='5'));
+  const premixAm=rows.filter(r=>r.cls==='premix'&&['0','4','5'].includes(r.time));
+  const premixPm=rows.filter(r=>r.cls==='premix'&&['2','3','4'].includes(r.time));
+  const suRows=rows.filter(r=>r.cls==='su'||r.cls==='meglitinide');
+  lowTimes.forEach(([k,name,v])=>{
+   const why=name+' BM '+v.toFixed(1)+' mmol/L (<4.0)';
+   if(k==='o'||k==='f'){
+    if(eveningBasal.length)eveningBasal.forEach(r=>mark(r,why+' indicates excessive overnight basal effect.'));
+    else if(basalRows.length)basalRows.forEach(r=>mark(r,why+' indicates excessive overnight basal effect.'));
+    if(premixPm.length)premixPm.forEach(r=>mark(r,why+': reduce the evening premix.'));
+    if(!eveningBasal.length&&!basalRows.length&&!premixPm.length)suRows.forEach(r=>mark(r,why+': review evening sulfonylurea.'));
+   }else if(k==='l'){
+    if(bolusAt('0').length)bolusAt('0').forEach(r=>mark(r,why+' points to excessive breakfast bolus.'));
+    else if(premixAm.length)premixAm.forEach(r=>mark(r,why+': reduce the morning premix.'));
+    else if(morningBasal.length)morningBasal.forEach(r=>mark(r,why+': review morning basal.'));
+    suRows.filter(r=>['0','4','5'].includes(r.time)).forEach(r=>mark(r,why+': morning sulfonylurea may contribute.'));
+   }else if(k==='d'){
+    if(bolusAt('1').length)bolusAt('1').forEach(r=>mark(r,why+' points to excessive lunch bolus.'));
+    else if(premixAm.length)premixAm.forEach(r=>mark(r,why+': reduce the morning premix.'));
+    suRows.forEach(r=>mark(r,why+': sulfonylurea may contribute to afternoon lows.'));
+   }else if(k==='b'){
+    if(bolusAt('2').length)bolusAt('2').forEach(r=>mark(r,why+' points to excessive dinner bolus.'));
+    else if(premixPm.length)premixPm.forEach(r=>mark(r,why+': reduce the evening premix.'));
    }
-  }else if(reg===2){
-   if(bms.o!==null&&bms.o<4.0)addRed('pm',premixObj.short+' — Evening (pre-dinner) dose',premixPm,'Overnight BM '+bms.o.toFixed(1)+' mmol/L (<4.0): reduce evening premix.');
-   if(bms.f!==null&&bms.f<4.0)addRed('pm',premixObj.short+' — Evening (pre-dinner) dose',premixPm,'Pre-breakfast BM '+bms.f.toFixed(1)+' mmol/L (<4.0): reduce evening premix.');
-   if(bms.b!==null&&bms.b<4.0)addRed('pm',premixObj.short+' — Evening (pre-dinner) dose',premixPm,'Bedtime BM '+bms.b.toFixed(1)+' mmol/L (<4.0): reduce evening premix.');
-   if(bms.l!==null&&bms.l<4.0)addRed('am',premixObj.short+' — Morning (pre-breakfast) dose',premixAm,'Pre-lunch BM '+bms.l.toFixed(1)+' mmol/L (<4.0): reduce morning premix.');
-   if(bms.d!==null&&bms.d<4.0)addRed('am',premixObj.short+' — Morning (pre-breakfast) dose',premixAm,'Pre-dinner BM '+bms.d.toFixed(1)+' mmol/L (<4.0): reduce morning premix.');
+  });
+  if(!lowTimes.length&&hyp){
+   // recent hypo flagged without a recorded low: review culprit by regimen
   }
-  if(reds.length){
-   out+=reds.map(r=>card('<span class="badge b-down">Reduce dose</span><br>Reduce '+esc(r.title),fmtDown(r.dose,calcDown(r.dose))+list(r.reasons),'rec-card rec-down')).join('');
-  }else{
-   out+=card('<span class="badge b-down">Review culprit insulin</span><br>Identify time of recent hypoglycaemia','<p>Reduce the insulin acting immediately before the low reading by <b>10–20%</b> and resolve the cause (missed meal, renal impairment, steroid taper) before any dose increases.</p>','rec-card rec-down');
-  }
+  rows.forEach(r=>{
+   if(culprit.has(r)){
+    if(INSULIN_CLS.includes(r.cls)){
+     const s=calcDown(r.dose);
+     r.action='REDUCE';
+     r.change=s?(r.dose+' u &rarr; '+(s.newLow===s.newHigh?s.newLow:s.newLow+'–'+s.newHigh)+' u <span class="delta d-down">−10–20%</span>'):'Reduce by 10–20% (enter current dose for exact units)';
+    }else{
+     r.action=r.action||'HOLD';
+    }
+   }
+  });
+  rows.forEach(r=>{
+   if(r.action)return;
+   if(INSULIN_CLS.includes(r.cls))setA(r,'KEEP','Not identified as the culprit for the low reading. Do NOT increase any dose while hypoglycaemia is unresolved.');
+   else setA(r,'KEEP','No change indicated from the hypoglycaemia review.');
+  });
+  out+=note('<b>HYPOGLYCAEMIA PRIORITY — FIX LOWS FIRST</b><br>'+(minBm<4.0?'Current low BM ('+lowTimes.map(x=>x[1]+' '+x[2].toFixed(1)).join(', ')+' mmol/L): treat immediately per local hypo pathway. ':'Recent hypoglycaemia flagged. ')+'<b>Do NOT increase any insulin or glucose-lowering medicine</b> while hypoglycaemia is unresolved'+(maxBm>target?' — subsequent high readings ('+maxBm.toFixed(1)+' mmol/L) may reflect rebound or over-treatment and must not be chased with dose increases':'')+'.','urgent');
+  if(!culprit.size)out+=card('<span class="badge b-down">Review culprit medicine</span><br>Identify time of recent hypoglycaemia','<p>Reduce the insulin or sulfonylurea acting immediately before the low reading by <b>10–20%</b> and resolve the cause (missed meal, renal impairment, steroid taper) before any dose increases.</p>','rec-card rec-down');
+  out+=summaryHtml('Per-medication action summary');
   let hypoNotes=['Treat any BM <4.0 mmol/L immediately (15–20 g fast-acting carbohydrate if conscious; recheck in 15 minutes; follow with long-acting carb).'];
   if(dtype===1)hypoNotes.push('Type 1 diabetes: NEVER stop or omit basal insulin completely — reduce the basal dose instead.');
-  if(basalObj&&basalObj.longAct)hypoNotes.push(basalObj.ss);
+  rows.filter(r=>r.m.ss).forEach(r=>{if(!hypoNotes.includes(r.m.ss))hypoNotes.push(r.m.ss);});
   if(aki)hypoNotes.push('AKI / eGFR <30 reduces renal insulin clearance and prolongs hypoglycaemia risk — monitor BMs closely.');
   if(frail)hypoNotes.push('Frailty / elderly: consider relaxing individual upper target (e.g. 10–12 mmol/L) to prevent recurrent hypos.');
   out+=card('Hypoglycaemia safety checks',list(hypoNotes)+button('Open emergency pathways','emergency','secondary')+refs('hypo','frail'))+disc;
-  document.getElementById('result').innerHTML=out;document.getElementById('result').scrollIntoView({behavior:'smooth'});return;
+  res.innerHTML=out;show();return;
  }
 
- // 3. PUMP / NON-INSULIN PATHWAYS
- if(reg===3){
-  out+=card('<span class="badge b-hold">Specialist pump pathway</span><br>Insulin pump (CSII) review',list([
-   'Check infusion set, cannula site, tubing, battery and pump delivery history.',
-   'Check blood ketones whenever BM is unexpectedly high (pump interruption can cause rapid DKA in Type 1 diabetes).',
-   'If pump failure is suspected, give a subcutaneous correction via pen and contact the diabetes specialist team; never leave Type 1 diabetes without insulin.'
-  ])+refs('jbds','nice1'))+disc;
-  document.getElementById('result').innerHTML=out;document.getElementById('result').scrollIntoView({behavior:'smooth'});return;
- }
- if(reg===4){
-  out+=card('<span class="badge b-hold">Non-insulin regimen</span><br>Review oral therapy & supervised insulin initiation',list([
-   'Non-insulin medicines do not provide immediate inpatient glucose correction.',
-   'Review acute illness, steroid therapy, renal function (eGFR), HbA1c and missed home medications.',
-   'If BMs remain persistently above '+target.toFixed(1)+' mmol/L, follow local HSCNI / JBDS guidance for supervised insulin initiation or refer to the inpatient diabetes team.'
-  ])+refs('jbds','nice'))+disc;
-  document.getElementById('result').innerHTML=out;document.getElementById('result').scrollIntoView({behavior:'smooth'});return;
- }
-
- // 4. NBM / VOMITING GUARD
- if(intake===2){
-  let nbmPts=[];
-  if(reg===0){
-   nbmPts.push('Hold mealtime '+bolusObj.short+' boluses while nil by mouth or vomiting.');
-   nbmPts.push('Maintain '+basalObj.short+' basal insulin'+(dtype===1?' — NEVER omit basal in Type 1 diabetes':' (in Type 2 diabetes / prolonged fasting, follow local NBM chart — often continued or reduced by ~20% if hypo risk)')+'.');
-  }else if(reg===1){
-   nbmPts.push('Maintain '+basalObj.short+' basal insulin'+(dtype===1?' — NEVER omit basal in Type 1 diabetes':' (consider ~20% reduction in prolonged fasting per local NBM protocol)')+'.');
-  }else if(reg===2){
-   nbmPts.push(premixObj.short+' contains fixed rapid and intermediate insulin and carries high hypoglycaemia risk when nil by mouth. Do NOT increase doses — seek prompt medical/diabetes review to hold or reduce premix and follow local NBM / VRIII protocol.');
-  }
-  nbmPts.push('If missing >1 meal or BMs remain persistently >12 mmol/L while NBM, consider Variable Rate Intravenous Insulin Infusion (VRIII) per JBDS 09.');
-  out+=note('<b>NIL BY MOUTH / VOMITING — DO NOT ESCALATE SCHEDULED DOSES</b><br>Routine mealtime or scheduled dose increases are unsafe while fasting or vomiting.','notice')
-   +card('Fasting / NBM plan',list(nbmPts)+refs('vr','jbds'))+disc;
-  document.getElementById('result').innerHTML=out;document.getElementById('result').scrollIntoView({behavior:'smooth'});return;
- }
-
- // 5. SAFE-TO-TITRATE HYPERGLYCAEMIA ENGINE
+ // ================= 4. ROUTINE REVIEW =================
+ safetyForNonInsulin();
  let conservative=frail||aki||dtype===1;
  let consReasons=[];
  if(frail)consReasons.push('frailty / high hypo risk');
@@ -330,155 +456,200 @@ function review(){
  if(conservative){
   out+=note('<b>Conservative 10% step applied</b> due to '+consReasons.join(', ')+'. Monitor BMs closely for hypoglycaemia.','info');
  }
- if(intake===1){
+ if(reduced){
   out+=note('<b>Reduced / unpredictable oral intake:</b> Avoid escalating mealtime bolus or premix doses until intake stabilises; review meal coverage and consider diabetes team input.','');
  }
+ if(nbm){
+  out+=note('<b>NIL BY MOUTH / VOMITING — DO NOT ESCALATE MEALTIME DOSES</b><br>Hold mealtime bolus / premix increases while fasting or vomiting. Maintain basal insulin'+(dtype===1?' — NEVER omit basal in Type 1 diabetes':'')+'. If missing >1 meal or BMs remain persistently >12 mmol/L while NBM, consider VRIII per JBDS 09.','');
+ }
 
- let actions=[],holds=[],unchanged=[],flags=[];
+ const upChange=(r,bm)=>{
+  const s=calcUp(r.dose,bm,conservative);
+  if(!s)return 'Increase by '+(conservative||bm<=14?'10%':'10–20%')+' (enter current dose for exact units)';
+  const range=s.newMin===s.newMax?s.newMin+' u':s.newMin+'–'+s.newMax+' u';
+  const delta=s.minInc===s.maxInc?'+'+s.minInc+' unit'+(s.minInc===1?'':'s'):'+'+s.minInc+' to +'+s.maxInc+' units';
+  return r.dose+' u &rarr; '+range+' <span class="delta d-up">'+delta+'</span> <span class="mini">'+s.pct+'</span>';
+ };
+ const hi=(v)=>v!==null&&v>target;
+ const anyHigh=allBms.some(x=>x>target);
+ const persistentHigh=allBms.some(x=>x>Math.max(target,12));
+
+ // Insulin mapping
+ const basalRows=rows.filter(r=>r.cls==='basal');
+ insulinRows.forEach(r=>{
+  const t=r.time;
+  if(r.cls==='pump'){
+   setA(r,'REVIEW','Insulin pump (CSII): routine scheduled titration does not apply. Check infusion set, cannula, delivery history and ketones if unexpectedly high; contact the diabetes specialist team.');
+   return;
+  }
+  if(r.cls==='basal'){
+   const coversOvernight=['1','2','3','4','0','5'].includes(t);
+   const dayHighs=[['Pre-lunch',bms.l],['Pre-dinner',bms.d],['Bedtime',bms.b]].filter(x=>x[1]!==null&&x[1]>target);
+   if(bms.f!==null&&bms.f>target){
+    if(t==='1'){
+     setA(r,'REVIEW','Midday basal timing is unusual — confirm timing. Fasting BM '+bms.f.toFixed(1)+' mmol/L is above target; overnight basal coverage is usually given in the evening or at bedtime.');
+    }else if(bms.b!==null&&bms.b>14.0&&bms.f<=bms.b+1.0&&hasBolus){
+     setA(r,'KEEP','Bedtime BM ('+bms.b.toFixed(1)+') was already markedly elevated and fasting BM ('+bms.f.toFixed(1)+') did not rise overnight — hold overnight basal steady and prioritise the dinner bolus.');
+    }else if(t==='0'&&basalRows.some(x=>['2','3'].includes(x.time))){
+     setA(r,'KEEP','Fasting BM '+bms.f.toFixed(1)+' mmol/L is above target, but this is the morning basal of a BD regimen — the evening / bedtime basal covers overnight. Review morning basal only for daytime highs.');
+    }else{
+     setA(r,'INCREASE','Fasting BM '+bms.f.toFixed(1)+' mmol/L (above target '+target.toFixed(1)+') reflects insufficient overnight basal coverage.',upChange(r,bms.f));
+     if(r.m.ss)r.reasons.push(r.m.ss);
+    }
+   }else if(bms.f!==null){
+    if(!hasBolus&&!hasPremix&&dayHighs.length){
+     setA(r,'REVIEW','Fasting BM ('+bms.f.toFixed(1)+' mmol/L) is in target, while daytime BMs ('+dayHighs.map(x=>x[0]+' '+x[1].toFixed(1)).join(', ')+') are elevated. Do NOT blindly increase basal insulin (risk of overnight hypoglycaemia) — review mealtime bolus addition, oral therapy or refer to the inpatient diabetes team.');
+    }else{
+     setA(r,'KEEP','Fasting BM '+bms.f.toFixed(1)+' mmol/L is in target — keep basal unchanged.');
+    }
+   }else if(dayHighs.length){
+    setA(r,'REVIEW','Fasting BM not entered. Obtain a pre-breakfast reading before escalating basal insulin for daytime highs.');
+   }else{
+    setA(r,'KEEP','No fasting high recorded.');
+   }
+   return;
+  }
+  if(r.cls==='bolus'){
+   let key=null,label='',prev=null,prevLabel='';
+   if(t==='0'){key='l';label='Pre-lunch';prev=bms.f;prevLabel='fasting';}
+   else if(t==='1'){key='d';label='Pre-dinner';prev=bms.l;prevLabel='pre-lunch';}
+   else if(t==='2'){key='b';label='Bedtime';prev=bms.d;prevLabel='pre-dinner';}
+   else if(t==='3'){
+    if(bms.o!==null&&bms.o<4.0){setA(r,'KEEP','Bedtime bolus — check overnight readings.');}
+    else setA(r,'REVIEW','Bolus given at bedtime: not a routine meal dose. Review correction-dose practice; do not stack corrections within 4 hours.');
+    return;
+   }else{
+    setA(r,'REVIEW','Bolus timing is '+TIMINGS[+t]+'. Enter a separate row for each meal dose (breakfast, lunch, dinner) so each can be matched to the next pre-meal BM.');
+    return;
+   }
+   const v=bms[key];
+   if(v!==null&&v>target){
+    if(prev!==null&&prev>target+2&&v<=prev-3.0&&v<=target+2.0){
+     setA(r,'KEEP',label+' BM ('+v.toFixed(1)+') fell markedly from '+prevLabel+' ('+prev.toFixed(1)+'); fixing the earlier high first avoids hypoglycaemia later.');
+    }else if(nbm){
+     setA(r,'HOLD',label+' BM '+v.toFixed(1)+' mmol/L is elevated, but the patient is nil by mouth / vomiting — hold mealtime bolus while fasting.');
+    }else if(reduced){
+     setA(r,'HOLD',label+' BM '+v.toFixed(1)+' mmol/L is elevated, but oral intake is reduced/unpredictable — hold bolus escalation until intake stabilises.');
+    }else{
+     const notes=label+' BM '+v.toFixed(1)+' mmol/L (above target '+target.toFixed(1)+') reflects the preceding mealtime bolus.';
+     setA(r,'INCREASE',notes,upChange(r,v));
+     if(st&&t==='1')r.reasons.push('Steroid therapy (JBDS 08): morning steroids typically cause an afternoon / pre-dinner peak 4–8 hours after dosing — lunch bolus increase or morning NPH (Humulin I) may be appropriate; step down when steroids are tapered.');
+    }
+   }else if(v!==null){
+    setA(r,'KEEP',label+' BM '+v.toFixed(1)+' mmol/L is in target.');
+   }else{
+    setA(r,'KEEP',label+' BM not entered — no change without a reading.');
+   }
+   return;
+  }
+  if(r.cls==='premix'){
+   const morning=['0','1'].includes(t);
+   const evening=['2','3'].includes(t);
+   const bd=['4','5'].includes(t);
+   const amTriggers=[];
+   if(hi(bms.l))amTriggers.push('Pre-lunch '+bms.l.toFixed(1));
+   if(hi(bms.d))amTriggers.push('Pre-dinner '+bms.d.toFixed(1));
+   const carryBed=bms.d!==null&&bms.d>target+2&&bms.b!==null&&bms.b<=bms.d-3.0&&bms.b<=target+2.0;
+   const pmFast=hi(bms.f);
+   const pmBed=hi(bms.b)&&bms.f===null&&!carryBed;
+   if(morning||bd){
+    if(amTriggers.length){
+     if(nbm||reduced)setA(r,'HOLD','Daytime BMs are elevated ('+amTriggers.join(', ')+'), but intake is reduced or nil by mouth — hold premix increase due to hypoglycaemia risk.');
+     else{
+      const peak=Math.max(...[bms.l,bms.d].filter(x=>x!==null&&x>target));
+      setA(r,'INCREASE',amTriggers.join(' and ')+' mmol/L (above target '+target.toFixed(1)+') are covered by the morning premix dose.',upChange(r,peak));
+      if(st&&hi(bms.d))r.reasons.push('Steroid therapy (JBDS 08): afternoon / pre-dinner hyperglycaemia is classic with morning steroids — adjust the morning premix and step down when steroids are tapered or stopped.');
+     }
+    }else if(bms.l!==null||bms.d!==null){
+     setA(r,'KEEP','Daytime pre-lunch / pre-dinner readings are in target.');
+    }else setA(r,'KEEP','No daytime readings entered.');
+   }
+   if(evening){
+    if(pmFast||pmBed){
+     if(nbm||reduced)setA(r,'HOLD','Fasting / bedtime BM is elevated, but intake is reduced or nil by mouth — hold evening premix increase due to nocturnal hypoglycaemia risk.');
+     else setA(r,'INCREASE',pmFast?'Fasting BM '+bms.f.toFixed(1)+' mmol/L (above target '+target.toFixed(1)+') is covered by the evening premix dose.':'Bedtime BM '+bms.b.toFixed(1)+' mmol/L is elevated (confirm fasting BM before further evening escalation).',upChange(r,pmFast?bms.f:bms.b));
+    }else if(bms.f!==null){
+     setA(r,'KEEP','Fasting BM '+bms.f.toFixed(1)+' mmol/L is in target — increasing the evening premix risks nocturnal hypoglycaemia.');
+    }else setA(r,'KEEP','Fasting BM not entered — confirm before changing the evening premix.');
+   }
+   if(bd){
+    if(pmFast)r.reasons.push('Fasting BM '+bms.f.toFixed(1)+' mmol/L is also above target — the evening component of a BD premix may need review; enter morning and evening doses as separate rows for component-specific advice.');
+    else if(bms.f!==null)r.reasons.push('Fasting BM '+bms.f.toFixed(1)+' mmol/L is in target — do not increase the evening component.');
+   }
+   if(!r.action)setA(r,'REVIEW','Premix timing is '+TIMINGS[+t]+' — confirm morning / evening timing.');
+   return;
+  }
+ });
+
+ // Non-insulin titration notes (only when not already held/reviewed by safety)
+ nonInsulin.forEach(r=>{
+  if(r.action)return;
+  if(r.cls==='su'||r.cls==='meglitinide'){
+   const dayHigh=hi(bms.l)||hi(bms.d)||hi(bms.b)||hi(bms.f);
+   const submax=r.dose===null||(r.med==='gliclazide'?r.dose<240:true);
+   if(dayHigh&&!hasInsulin&&dtype!==1){
+    setA(r,'REVIEW',(submax?'Submaximal ':'')+r.short+' '+doseTxt(r)+': with persistent inpatient hyperglycaemia, normal intake and stable renal function, consider titrating '+r.short+(r.med==='gliclazide'?' (JBDS 08; maximum 240 mg/day standard or 320 mg/day with caution, MR maximum 120 mg/day)':'')+' if appropriate, or add inpatient basal insulin. Do not rely on oral agents alone for acute control.');
+   }else if(dayHigh&&st){
+    setA(r,'REVIEW','Steroid hyperglycaemia: review '+r.short+' — morning sulfonylurea titration may help daytime / afternoon peaks (JBDS 08) alongside insulin adjustment.');
+   }else if(dayHigh){
+    setA(r,'REVIEW','BMs remain above target — review '+r.short+' with the insulin plan; avoid stacking increases of several agents at once.');
+   }else{
+    setA(r,'KEEP','BMs in target — keep '+r.short+' unchanged.');
+   }
+  }else{
+   setA(r,'KEEP','Keep unchanged.');
+  }
+ });
+
+ if(!anyHigh){
+  out+=note('<b>All entered BMs are within target (4.0–'+target.toFixed(1)+' mmol/L)</b> — no scheduled insulin change required. Continue current medicines and routine monitoring.','info');
+ }
+
+ // Non-insulin only escalation
+ if(!hasInsulin&&persistentHigh){
+  const pts=[
+   'Oral / non-insulin agents alone are usually insufficient for acute inpatient hyperglycaemia when BMs remain persistently above 12–14 mmol/L.',
+   'Consider starting inpatient basal insulin (typically 0.1–0.2 units/kg, lower in frailty / renal impairment) or a basal–bolus regimen, guided by the inpatient diabetes team and local chart.',
+  ];
+  if(st)pts.push('Steroid hyperglycaemia (JBDS 08): morning NPH insulin (Humulin I) given with morning steroids targets the afternoon peak; review as steroids are tapered.');
+  if(pattern===1)pts.push('Confirm the pattern is repeated over ≥24 hours before starting insulin.');
+  out+=note('<b>NON-INSULIN THERAPY ONLY — CONSIDER INPATIENT INSULIN</b><br>'+pts.join(' '),'notice');
+ }
+
+ if(hasPump){
+  out+=card('<span class="badge b-hold">Specialist pump pathway</span><br>Insulin pump (CSII) review',list([
+   'Check infusion set, cannula site, tubing, battery and pump delivery history.',
+   'Check blood ketones whenever BM is unexpectedly high (pump interruption can cause rapid DKA in Type 1 diabetes).',
+   'If pump failure is suspected, give a subcutaneous correction via pen and contact the diabetes specialist team; never leave Type 1 diabetes without insulin.'
+  ])+refs('jbds','nice1'));
+ }
+
+ out+=summaryHtml('Per-medication action summary');
+
+ const increases=rows.filter(r=>r.action==='INCREASE');
+ if(increases.length>1&&hasBasal&&hasBolus){
+  out+=note('<b>Basal-first clinical pearl:</b> When both fasting and daytime BMs are high, fixing basal insulin first often improves daytime readings too — avoid over-escalating every dose at once.','info');
+ }
+ if(increases.length>1&&hasPremix){
+  out+=note('Premixed insulin alters both rapid and intermediate components simultaneously — avoid aggressive simultaneous increases to both morning and evening doses.','info');
+ }
+
+ let flags=[];
  if(dtype===1)flags.push('Type 1 diabetes: always maintain basal insulin coverage; check blood ketones if BMs remain >14 mmol/L or patient becomes unwell.');
  if(dtype===2)flags.push('Uncertain diabetes type: clarify diagnosis early and do not assume Type 2 if lean or ketosis-prone.');
- if(ket===null&&(dtype===1||sg||maxBm>=15))flags.push('Blood ketones not entered — check capillary blood ketones whenever BM is persistently high, in Type 1 diabetes, or on an SGLT2 inhibitor.');
- if(sg)flags.push('SGLT2 inhibitor: hold during acute illness, dehydration or reduced intake and monitor blood ketones (euglycaemic DKA risk).');
- if(aki)flags.push('AKI / eGFR <30: impaired renal insulin clearance increases hypoglycaemia risk; review metformin/sulfonylureas and recheck BMs closely.');
+ if(ket===null&&(dtype===1||sg||sgltStacked||maxBm>=15))flags.push('Blood ketones not entered — check capillary blood ketones whenever BM is persistently high, in Type 1 diabetes, or on an SGLT2 inhibitor.');
+ if((sg||sgltStacked)&&!nonInsulin.some(r=>r.cls==='sglt2'&&r.action==='HOLD'))flags.push('SGLT2 inhibitor: hold during acute illness, dehydration or reduced intake and monitor blood ketones (euglycaemic DKA risk).');
+ if(sg&&!sgltStacked)flags.push('SGLT2 inhibitor flagged but not listed in the medication stack — add it as a row so hold advice is shown for that medicine.');
+ if(aki)flags.push('AKI / eGFR <30: impaired renal insulin clearance increases hypoglycaemia risk; review metformin / sulfonylureas and recheck BMs closely.');
  if(frail)flags.push('Frailty / elderly: prioritise avoiding hypoglycaemia; confirm an individualised upper target (often 10–12 mmol/L per JBDS 15).');
  if(st)flags.push('Steroid therapy (JBDS 08): morning prednisolone typically causes an afternoon / pre-dinner peak 4–8 hours after dosing; remember to step insulin back down when steroids are tapered or stopped.');
- if(basalObj&&basalObj.longAct)flags.push(basalObj.ss);
-
- const anyHigh=allBms.some(x=>x>target);
- if(!anyHigh){
-  out+=note('<b>All entered BMs are within target (4.0–'+target.toFixed(1)+' mmol/L)</b> — no scheduled insulin change required. Continue current regimen and routine monitoring.','info');
- }else if(reg===0){
-  // BASAL-BOLUS
-  let bTitle=basalSched===0?basalObj.short+' (Basal)':basalObj.short+' (Evening basal)';
-  let bDose=basalSched===0?basalDose:basalPm;
-  // 1) Fasting
-  if(bms.f!==null&&bms.f>target){
-   if(bms.b!==null&&bms.b>14.0&&bms.f<=bms.b+1.0){
-    holds.push({title:bTitle,reason:'Bedtime BM ('+bms.b.toFixed(1)+') was already markedly elevated and fasting BM ('+bms.f.toFixed(1)+') did not rise overnight — overnight basal held steady. Prioritise increasing Dinner '+bolusObj.short+' first before escalating basal.'});
-   }else{
-    let notes=['Fasting BM '+bms.f.toFixed(1)+' mmol/L (above target '+target.toFixed(1)+') reflects insufficient overnight basal coverage.'];
-    if(basalObj.longAct)notes.push(basalObj.ss);
-    actions.push({priority:1,title:bTitle,dose:bDose,step:calcUp(bDose,bms.f,conservative),notes});
-   }
-  }else if(bms.f!==null){
-   unchanged.push(bTitle+(bDose!==null?' ('+bDose+' u)':'')+' — fasting BM '+bms.f.toFixed(1)+' mmol/L is in target.');
-  }
-  // 2) Pre-lunch -> Breakfast bolus
-  if(bms.l!==null&&bms.l>target){
-   if(bms.f!==null&&bms.f>target+2&&bms.l<=bms.f-3.0&&bms.l<=target+2.0){
-    unchanged.push('Breakfast '+bolusObj.short+(bolusB!==null?' ('+bolusB+' u)':'')+' — pre-lunch BM ('+bms.l.toFixed(1)+') fell sharply from elevated fasting ('+bms.f.toFixed(1)+'); fix fasting basal first.');
-   }else if(intake===1){
-    holds.push({title:'Breakfast '+bolusObj.short,reason:'Pre-lunch BM '+bms.l.toFixed(1)+' mmol/L is elevated, but oral intake is reduced/unpredictable — hold bolus escalation until intake stabilises.'});
-   }else{
-    actions.push({priority:2,title:'Breakfast '+bolusObj.short,dose:bolusB,step:calcUp(bolusB,bms.l,conservative),notes:['Pre-lunch BM '+bms.l.toFixed(1)+' mmol/L (above target '+target.toFixed(1)+') is driven by breakfast mealtime coverage.']});
-   }
-  }else if(bms.l!==null){
-   unchanged.push('Breakfast '+bolusObj.short+(bolusB!==null?' ('+bolusB+' u)':'')+' — pre-lunch BM '+bms.l.toFixed(1)+' mmol/L is in target.');
-  }
-  // 3) Pre-dinner -> Lunch bolus
-  if(bms.d!==null&&bms.d>target){
-   if(bms.l!==null&&bms.l>target+2&&bms.d<=bms.l-3.0&&bms.d<=target+2.0){
-    unchanged.push('Lunch '+bolusObj.short+(bolusL!==null?' ('+bolusL+' u)':'')+' — pre-dinner BM ('+bms.d.toFixed(1)+') fell sharply from elevated pre-lunch ('+bms.l.toFixed(1)+'); fix breakfast bolus first.');
-   }else if(intake===1){
-    holds.push({title:'Lunch '+bolusObj.short,reason:'Pre-dinner BM '+bms.d.toFixed(1)+' mmol/L is elevated, but oral intake is reduced/unpredictable — hold bolus escalation until intake stabilises.'});
-   }else{
-    let notes=['Pre-dinner BM '+bms.d.toFixed(1)+' mmol/L (above target '+target.toFixed(1)+') is driven by lunch mealtime coverage.'];
-    if(basalSched===1)notes.push('On BD basal ('+basalObj.short+'), also review morning basal ('+(basalAm!==null?basalAm+' u':'dose not entered')+') if afternoon highs persist.');
-    if(st)notes.push('Steroid therapy: classic afternoon/pre-dinner steroid peak — consider increasing lunch bolus or adding morning NPH (Humulin I) per JBDS 08.');
-    actions.push({priority:2,title:'Lunch '+bolusObj.short,dose:bolusL,step:calcUp(bolusL,bms.d,conservative),notes});
-   }
-  }else if(bms.d!==null){
-   unchanged.push('Lunch '+bolusObj.short+(bolusL!==null?' ('+bolusL+' u)':'')+' — pre-dinner BM '+bms.d.toFixed(1)+' mmol/L is in target.');
-  }
-  // 4) Bedtime -> Dinner bolus
-  if(bms.b!==null&&bms.b>target){
-   if(bms.d!==null&&bms.d>target+2&&bms.b<=bms.d-3.0&&bms.b<=target+2.0){
-    unchanged.push('Dinner '+bolusObj.short+(bolusD!==null?' ('+bolusD+' u)':'')+' — bedtime BM ('+bms.b.toFixed(1)+') fell markedly from pre-dinner ('+bms.d.toFixed(1)+'); fixing the pre-dinner high first will bring bedtime into target without risking nocturnal hypo.');
-   }else if(intake===1){
-    holds.push({title:'Dinner '+bolusObj.short,reason:'Bedtime BM '+bms.b.toFixed(1)+' mmol/L is elevated, but oral intake is reduced/unpredictable — hold bolus escalation until intake stabilises.'});
-   }else{
-    actions.push({priority:2,title:'Dinner '+bolusObj.short,dose:bolusD,step:calcUp(bolusD,bms.b,conservative),notes:['Bedtime BM '+bms.b.toFixed(1)+' mmol/L (above target '+target.toFixed(1)+') is driven by dinner mealtime coverage.']});
-   }
-  }else if(bms.b!==null){
-   unchanged.push('Dinner '+bolusObj.short+(bolusD!==null?' ('+bolusD+' u)':'')+' — bedtime BM '+bms.b.toFixed(1)+' mmol/L is in target.');
-  }
- }else if(reg===2){
-  // PREMIX BD
-  let amTriggers=[];
-  if(bms.l!==null&&bms.l>target)amTriggers.push({name:'Pre-lunch',v:bms.l});
-  if(bms.d!==null&&bms.d>target)amTriggers.push({name:'Pre-dinner',v:bms.d});
-  if(amTriggers.length){
-   if(intake===1){
-    holds.push({title:'Morning '+premixObj.short,reason:'Daytime BMs are elevated ('+amTriggers.map(x=>x.name+' '+x.v.toFixed(1)).join(', ')+'), but oral intake is reduced/unpredictable — hold premix increase due to hypoglycaemia risk.'});
-   }else{
-    let peak=Math.max(...amTriggers.map(x=>x.v));
-    let notes=[amTriggers.map(x=>x.name+' '+x.v.toFixed(1)).join(' and ')+' mmol/L (above target '+target.toFixed(1)+') are covered by the morning pre-breakfast premix dose.'];
-    if(st&&bms.d!==null&&bms.d>target)notes.push('Steroid therapy: marked afternoon/pre-dinner hyperglycaemia is classic with morning steroids — adjust morning premix and review JBDS 08 steroid guidance.');
-    actions.push({priority:1,title:'Morning '+premixObj.short+' (pre-breakfast)',dose:premixAm,step:calcUp(premixAm,peak,conservative),notes});
-   }
-  }else if(bms.l!==null||bms.d!==null){
-   unchanged.push('Morning '+premixObj.short+(premixAm!==null?' ('+premixAm+' u)':'')+' — daytime pre-lunch/pre-dinner readings are in target.');
-  }
-  // Evening premix
-  let pmDrivenByFasting=bms.f!==null&&bms.f>target;
-  let pmDrivenByBedtime=bms.b!==null&&bms.b>target&&bms.f===null&&!(bms.d!==null&&bms.d>target+2&&bms.b<=bms.d-3.0&&bms.b<=target+2.0);
-  if(pmDrivenByFasting||pmDrivenByBedtime){
-   if(intake===1){
-    holds.push({title:'Evening '+premixObj.short,reason:'Fasting/bedtime BM is elevated, but oral intake is reduced/unpredictable — hold premix increase due to nocturnal hypoglycaemia risk.'});
-   }else{
-    let peak=pmDrivenByFasting?bms.f:bms.b;
-    let notes=[pmDrivenByFasting?'Fasting BM '+bms.f.toFixed(1)+' mmol/L (above target '+target.toFixed(1)+') is covered by the evening pre-dinner premix dose.':'Bedtime BM '+bms.b.toFixed(1)+' mmol/L is elevated (confirm fasting BM before further evening escalation).'];
-    actions.push({priority:1,title:'Evening '+premixObj.short+' (pre-dinner)',dose:premixPm,step:calcUp(premixPm,peak,conservative),notes});
-   }
-  }else if(bms.f!==null){
-   let extra=bms.b!==null&&bms.b>target?' (bedtime '+bms.b.toFixed(1)+' fell from pre-dinner '+(bms.d!==null?bms.d.toFixed(1):'—')+' — escalating evening premix risks nocturnal hypoglycaemia)':' — escalating evening premix risks nocturnal hypoglycaemia';
-   unchanged.push('Evening '+premixObj.short+(premixPm!==null?' ('+premixPm+' u)':'')+' — fasting BM '+bms.f.toFixed(1)+' mmol/L is in target'+extra+'.');
-  }
-  if(actions.length>1){
-   flags.push('Premixed insulin alters both rapid and intermediate components simultaneously — avoid aggressive simultaneous increases to both morning and evening doses.');
-  }
- }else if(reg===1){
-  // BASAL ONLY
-  let bTitle=basalSched===0?basalObj.short+' (Basal)':basalObj.short+' (Evening basal)';
-  let bDose=basalSched===0?basalDose:basalPm;
-  let dayHighs=[['Pre-lunch',bms.l],['Pre-dinner',bms.d],['Bedtime',bms.b]].filter(x=>x[1]!==null&&x[1]>target);
-  if(bms.f!==null&&bms.f>target){
-   let notes=['Fasting BM '+bms.f.toFixed(1)+' mmol/L (above target '+target.toFixed(1)+') indicates insufficient overnight basal coverage.'];
-   if(dayHighs.length)notes.push('Daytime readings ('+dayHighs.map(x=>x[0]+' '+x[1].toFixed(1)).join(', ')+') are also elevated — improving fasting glucose with basal titration often lowers the whole daytime baseline.');
-   if(basalObj.longAct)notes.push(basalObj.ss);
-   actions.push({priority:1,title:bTitle,dose:bDose,step:calcUp(bDose,bms.f,conservative),notes});
-  }else if(bms.f!==null&&dayHighs.length){
-   holds.push({title:bTitle+(bDose!==null?' ('+bDose+' u)':''),reason:'Fasting BM ('+bms.f.toFixed(1)+' mmol/L) is in target, while daytime BMs ('+dayHighs.map(x=>x[0]+' '+x[1].toFixed(1)).join(', ')+') are elevated. Do NOT blindly increase basal insulin (risk of overnight hypoglycaemia) — review mealtime bolus addition, oral therapy or refer to the inpatient diabetes team.'});
-  }else if(bms.f===null&&dayHighs.length){
-   holds.push({title:bTitle,reason:'Fasting BM not entered. Obtain a pre-breakfast reading before escalating basal insulin for daytime highs ('+dayHighs.map(x=>x[0]+' '+x[1].toFixed(1)).join(', ')+') to avoid overnight hypoglycaemia.'});
-  }
- }
-
- // Render actions in priority order
- if(actions.length){
-  if(pattern===1)out+='<p class="eyebrow" style="margin:14px 0 4px">Conditional — if this pattern repeats over 24 hours</p>';
-  actions.sort((a,b)=>a.priority-b.priority);
-  actions.forEach((a,idx)=>{
-   let badgeLabel=(actions.length>1?'Priority '+(idx+1)+' · ':'')+(pattern===1?'Conditional increase':'Increase dose');
-   out+=card('<span class="badge b-up">'+badgeLabel+'</span><br>Increase '+esc(a.title),fmtUp(a.dose,a.step)+list(a.notes),'rec-card');
-  });
-  if(actions.length>1&&reg===0){
-   out+=note('<b>Basal-first clinical pearl:</b> When both fasting and daytime BMs are high, fixing basal insulin first often improves daytime readings too — avoid over-escalating every dose at once.','info');
-  }
- }
- if(holds.length){
-  out+=holds.map(h=>card('<span class="badge b-hold">Hold / review</span><br>'+esc(h.title),'<p>'+esc(h.reason)+'</p>','rec-card rec-hold')).join('');
- }
- if(unchanged.length){
-  out+=card('<span class="badge b-same">Leave unchanged</span><br>Doses to keep unchanged',list(unchanged),'rec-card rec-same');
- }
- if(flags.length){
-  out+=card('Clinical & safety considerations',list(flags)+refs('jbds','titration','belfast'));
- }
+ rows.filter(r=>r.m.ss).forEach(r=>{if(!flags.includes(r.m.ss))flags.push(r.m.ss);});
+ if(flags.length)out+=card('Clinical & safety considerations',list(flags)+refs('jbds','titration','belfast'));
  out+=disc;
- document.getElementById('result').innerHTML=out;
- document.getElementById('result').scrollIntoView({behavior:'smooth'});
+ res.innerHTML=out;
+ show();
 }
+
 function assessment(){return heading('Admission assessment','Use the structured checklist for simulated or teaching cases.')+card('Patient context',sel('at','Diabetes type',['Unknown','Type 1','Type 2','Other'])+input('age','Age (years)','Optional','1')+input('eg','eGFR (mL/min/1.73 m²)','Optional','1')+sel('cfs','Clinical Frailty Scale',['Not assessed','1–3','4–5','6–7','8–9'])+check('aa','AKI / acute illness')+check('ai','Reduced intake / NBM')+check('as','SGLT2 inhibitor')+check('ag','GLP-1 / tirzepatide')+check('ap','Insulin pump')+check('ah','Hypoglycaemia history'))+'<button class="primary" onclick="assessResult()">Generate review checklist</button><div id="result"></div>'}
 function assessResult(){let a=N('age'),e=N('eg');if(invalid(a,18,120)||invalid(e,0,200)){document.getElementById('result').innerHTML=note('Adult age or eGFR outside supported range.','urgent');return}let x=['Confirm exact medication names, devices, doses and last administration times.','Review BM trend, hydration and ketone testing needs.','Agree individual glucose target, monitoring frequency and escalation plan.'];if(+V('at')===1)x.push('Protect type 1 basal insulin coverage; check ketones when clinically indicated.');if(+V('at')===0)x.push('Clarify diabetes type; do not assume adult diabetes is type 2.');if(C('aa')||e!==null&&e<30)x.push('Review acute illness and renal drug dosing with pharmacy and local policy.');if(C('ai'))x.push('Risk of insulin/food mismatch: review meal dosing and fasting protocol.');if(C('as'))x.push('SGLT2: interrupt during major surgery/serious acute illness; check blood ketones.');if(C('ag'))x.push('GLP-1/GIP: assess nausea, intake, last dose and aspiration risk.');if(C('ap'))x.push('Pump: confirm safe self-management and alternative insulin coverage if removed.');if(C('ah')||+V('cfs')>=2)x.push('Prioritise avoiding hypoglycaemia; consider frailty, cognition, carers and treatment burden.');document.getElementById('result').innerHTML=card('Admission review',list(x)+refs('jbds','frail','sglt','glp'))}
 function trendView(){return heading('24-hour glucose pattern','Enter timed BMs. Missing readings can be left blank.')+card('Day profile',input('f','Before breakfast','6.8')+input('l','Before lunch','13.5')+input('d','Before dinner','7.4')+input('b','Bedtime','8.2')+input('o','Overnight (optional)','')+input('target','Upper individual review threshold (mmol/L)','Required, e.g. 10')+'<button class="primary" onclick="trend()">Analyse pattern</button><button class="secondary" onclick="example()">Load fictional example</button>')+'<div id="result"></div>'}
@@ -492,6 +663,6 @@ function emergencyView(){return heading('Emergency pathways','Use the current ap
 function basalView(){return heading('Basal–bolus guide','Understand the components and calculate the total of an existing prescription.')+card('Basal vs bolus','<b>Basal insulin:</b> background glucose control, including overnight.<p><b>Bolus insulin:</b> meal coverage and selected corrections per prescribed plan.</p>'+note('Type 1 diabetes requires continuous insulin coverage. Never leave a patient without basal coverage when interrupting a pump or meal insulin.','info')+refs('nhs','nice1'))+card('Existing prescribed daily insulin (units)',input('ba','Basal dose total','0')+input('bb','Breakfast bolus','0')+input('bl','Lunch bolus','0')+input('bd','Dinner bolus','0')+input('bc','Other established daily insulin','0')+'<button class="primary" onclick="tot()">Calculate existing total</button><div id="result"></div>')+card('Before adjusting',list(['Reconcile dose actually administered and current product, brand and concentration.','Review 24–48 hour glucose trends and hypoglycaemia before changing.','Premixes are not a basal–bolus regimen; do not apply the same adjustment rules.','Follow local insulin initiation, conversion and titration charts.']))}
 function tot(){let a=['ba','bb','bl','bd','bc'].map(N);if(a.every(x=>x===null)||a.some(x=>invalid(x,0,1000))){document.getElementById('result').innerHTML=note('Enter existing prescribed doses in units.','urgent');return}a=a.map(x=>x||0);let sum=a.reduce((s,x)=>s+x,0);let p=sum?100*a[0]/sum:0;document.getElementById('result').innerHTML='<div class="card"><div class="stat">'+Number(sum.toFixed(2))+' units/day</div><b>Existing prescribed total (not a recommendation)</b><div class="split"><i style="width:'+p+'%"></i><i style="width:'+(100-p)+'%"></i></div><p>Basal '+p.toFixed(0)+'% • Other '+(100-p).toFixed(0)+'%</p></div>'}
 function frailView(){return heading('Frailty and older adults','Review goals, treatment burden and safe transition of care.')+scenarios.filter(x=>/Frailty|End of life|Discharge|AKI/.test(x[0])).map(x=>card(x[0],list(x[3])+refs(x[2]))).join('')}
-function sourceView(){return heading('Sources & governance','Reference snapshot: 28 December 2026.')+note('<b>Version 1.3 – educational prototype.</b> No clinical validation or regulatory clearance; not intended for live prescribing, emergencies or patient-specific clinical decisions. No patient records are stored or transmitted. Use fictional entries only.')+card('Official references',Object.values(SOURCES).map(x=>'<p><a href="'+x[1]+'">'+esc(x[0])+' ↗</a></p>').join(''))+card('Scope and limits',list(['Adult non-critical care reference only. Excludes pregnancy, paediatrics and critical care prescribing.','BM review flags are conservative educational prompts; absence of a flag does not exclude an emergency.','Local HSC formulary, approved insulin titration charts, specialist pharmacy review and clinical safety testing are required before deployment. Numerical examples use a published NHS Trust reference; no Belfast-specific dose algorithm has been verified.','Drug availability and guideline revisions must be monitored. Product action durations are approximate.','All input remains in memory; changing screens or closing the app clears the case. External links open in your browser.']));
+function sourceView(){return heading('Sources & governance','Reference snapshot: 28 December 2026.')+note('<b>Version 1.4 – educational prototype.</b> No clinical validation or regulatory clearance; not intended for live prescribing, emergencies or patient-specific clinical decisions. No patient records are stored or transmitted. Use fictional entries only.')+card('Official references',Object.values(SOURCES).map(x=>'<p><a href="'+x[1]+'">'+esc(x[0])+' ↗</a></p>').join(''))+card('Scope and limits',list(['Adult non-critical care reference only. Excludes pregnancy, paediatrics and critical care prescribing.','BM review flags are conservative educational prompts; absence of a flag does not exclude an emergency.','Local HSC formulary, approved insulin titration charts, specialist pharmacy review and clinical safety testing are required before deployment. Numerical examples use a published NHS Trust reference; no Belfast-specific dose algorithm has been verified.','Drug availability and guideline revisions must be monitored. Product action durations are approximate.','All input remains in memory; changing screens or closing the app clears the case. External links open in your browser.']));
 }
 render();
